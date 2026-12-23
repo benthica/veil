@@ -24,7 +24,7 @@ pub struct LeaseEnvelope {
 
 // Compile-time single-use lease token.
 // Reusing a consumed binding triggers E219_USE_AFTER_MOVE.
-// `payload` is wiped automatically on scope exit via `yant_zeroize`.
+// `payload` is wiped automatically on scope exit via `isurus_zeroize`.
 pub linear struct LeaseToken {
     envelope: LeaseEnvelope,
     payload: secret[str],
@@ -181,7 +181,7 @@ pub fn verify_secret_tag(
     return ct_eq(rec.tag_hex, expected)
 }
 
-// Wraps a honey-decrypted decoy in `canary[str]` so Yant's type system
+// Wraps a honey-decrypted decoy in `canary[str]` so Isurus's type system
 // blocks mixing it with real `secret[T]` values (E224_CANARY_SECRET_MIX).
 pub fn open_as_canary_decoy(
     passphrase: secret[str],

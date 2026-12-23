@@ -22,7 +22,7 @@ fn print_receipt(label: str, r: LeaseReceipt) -> unit
 fn main() -> unit
     uses [IO, Clock, Crypto.Rng, Deception.Alert]
 {
-    print("=== veil v0.1.0 — Zero-Oracle Secrets & Lease Broker (Pure Yant) ===")
+    print("=== veil v0.1.0 — Zero-Oracle Secrets & Lease Broker (Pure Isurus) ===")
 
     let salt_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-salt-v010")), 0, 32)
     let nonce_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-nonce-v010")), 0, 48)
@@ -104,7 +104,7 @@ fn main() -> unit
     }
 }
 
-// ---------- Unit Tests (verified via `yant test`) ----------
+// ---------- Unit Tests (verified via `isurus test`) ----------
 
 pub fn test_lease_lifecycle_valid()
     uses [Crypto.Rng]
