@@ -1,0 +1,72 @@
+mod hwkey_broker
+
+import vault
+
+// Hardware-backed key sealing/unsealing layer.
+// On Windows, `hwkey_seal`/`hwkey_unseal` use native DPAPI.
+// On POSIX/Linux, they fall back to host-keyed XChaCha20-Poly1305 AEAD.
+pub fn seal_master_material(raw: str) -> res[str, str]
+    uses [Crypto.HardwareKey]
+{
+    return hwkey_seal(raw)
+}
+
+pub fn unseal_master_material(sealed_blob: str) -> res[secret[str], str]
+    uses [Crypto.HardwareKey]
+{
+    match hwkey_unseal(sealed_blob) {
+        Ok(plain) => return Ok(secret(plain)),
+        Err(e) => return Err(e),
+    }
+    return Err("hwkey_unseal failed")
+}
+
+// Post-quantum ML-DSA-65 issuer key generation (FIPS 204).
+pub fn generate_issuer_keypair() -> MlDsa65KeyPair
+    uses [Crypto.Rng]
+{
+    return crypto_mldsa65_keygen()
+}
+
+// Issues a signed single-use `linear LeaseToken` with explicit TTL window.
+pub fn issue_signed_lease(
+    issuer_sk: secret[bytes[4032]],
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    issued_at_s: i64,
+    ttl_s: i64,
+    payload: secret[str],
+) -> res[LeaseToken, str]
+    uses [Crypto.Rng]
+{
+    let expires_at_s: i64 = issued_at_s + ttl_s
+    let body: str = lease_canonical_body(lease_id, secret_name, agent_id, issued_at_s, expires_at_s)
+    let digest_hex: str = lease_digest_hex(body)
+    let signing_msg: str = lease_signing_message(body, digest_hex)
+    match crypto_mldsa65_sign(issuer_sk, signing_msg) {
+        Ok(sig) => {
+            return Ok(mint_lease_token(
+                lease_id,
+                secret_name,
+                agent_id,
+                issued_at_s,
+                expires_at_s,
+                digest_hex,
+                sig,
+                payload,
+            ))
+        }
+        Err(e) => return Err(e),
+    }
+    return Err("ml-dsa-65 signing failed")
+}
+
+// Air-gapped deception alert emitter.
+// Strictly isolated from `secret[T]` (E225_REAL_SECRET_IN_LURE) and
+// `Crypto.HardwareKey`/`FS`/`Proc`/`FFI` (E226_FORBIDDEN_LURE_CAPABILITY).
+pub fn emit_canary_alert(event_tag: str, _decoy: canary[str]) -> unit
+    uses [Deception.Alert]
+{
+    deception_alert(event_tag)
+}

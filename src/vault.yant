@@ -1,0 +1,309 @@
+mod vault
+
+// Pure cryptographic & zero-oracle lease core (`uses []`).
+// No I/O, no Clock, no RNG, no HardwareKey, no Deception alerts.
+
+pub struct SealedSecret {
+    name: str,
+    epoch: i64,
+    salt_hex: str,
+    nonce_hex: str,
+    honey_ct: str,
+    tag_hex: str,
+}
+
+pub struct LeaseEnvelope {
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+    digest_hex: str,
+    signature: bytes[3309],
+}
+
+// Compile-time single-use lease token.
+// Reusing a consumed binding triggers E219_USE_AFTER_MOVE.
+// `payload` is wiped automatically on scope exit via `yant_zeroize`.
+pub linear struct LeaseToken {
+    envelope: LeaseEnvelope,
+    payload: secret[str],
+}
+
+pub struct LeaseReceipt {
+    accepted: bool,
+    reason: str,
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+}
+
+pub fn hex_nibble(ch: str) -> u8 {
+    if str_eq(ch, "1") { return 1 }
+    if str_eq(ch, "2") { return 2 }
+    if str_eq(ch, "3") { return 3 }
+    if str_eq(ch, "4") { return 4 }
+    if str_eq(ch, "5") { return 5 }
+    if str_eq(ch, "6") { return 6 }
+    if str_eq(ch, "7") { return 7 }
+    if str_eq(ch, "8") { return 8 }
+    if str_eq(ch, "9") { return 9 }
+    if str_eq(ch, "a") || str_eq(ch, "A") { return 10 }
+    if str_eq(ch, "b") || str_eq(ch, "B") { return 11 }
+    if str_eq(ch, "c") || str_eq(ch, "C") { return 12 }
+    if str_eq(ch, "d") || str_eq(ch, "D") { return 13 }
+    if str_eq(ch, "e") || str_eq(ch, "E") { return 14 }
+    if str_eq(ch, "f") || str_eq(ch, "F") { return 15 }
+    return 0
+}
+
+pub fn hex_to_bytes16(hex_s: str) -> bytes[16] {
+    let mut out: bytes[16] = bytes_zero()
+    let mut i: i64 = 0
+    while i < 16 {
+        let pos: i64 = i * 2
+        if pos + 2 <= str_len(hex_s) {
+            let hi: u8 = hex_nibble(str_slice(hex_s, pos, pos + 1))
+            let lo: u8 = hex_nibble(str_slice(hex_s, pos + 1, pos + 2))
+            let v: u8 = hi * 16 + lo
+            out.set(i, v)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+pub fn hex_to_bytes24(hex_s: str) -> bytes[24] {
+    let mut out: bytes[24] = bytes_zero()
+    let mut i: i64 = 0
+    while i < 24 {
+        let pos: i64 = i * 2
+        if pos + 2 <= str_len(hex_s) {
+            let hi: u8 = hex_nibble(str_slice(hex_s, pos, pos + 1))
+            let lo: u8 = hex_nibble(str_slice(hex_s, pos + 1, pos + 2))
+            let v: u8 = hi * 16 + lo
+            out.set(i, v)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+pub fn derive_slot_key(
+    passphrase: secret[str],
+    salt_hex: str,
+    slot_name: str,
+    epoch: i64,
+) -> secret[bytes[32]] {
+    let s1: str = str_concat(salt_hex, "|")
+    let s2: str = str_concat(s1, slot_name)
+    let s3: str = str_concat(s2, "|")
+    let salt_input: str = str_concat(s3, i64_to_str(epoch))
+    let salt_digest_hex: str = crypto_bytes_to_hex(crypto_blake2b(salt_input))
+    let salt: bytes[16] = hex_to_bytes16(str_slice(salt_digest_hex, 0, 32))
+    let rounds: u32 = 16
+    return crypto_kdf(passphrase, salt, rounds)
+}
+
+pub fn secret_tag_material(
+    name: str,
+    epoch: i64,
+    salt_hex: str,
+    nonce_hex: str,
+    honey_ct: str,
+) -> str {
+    let p1: str = str_concat(name, "|")
+    let p2: str = str_concat(p1, i64_to_str(epoch))
+    let p3: str = str_concat(p2, "|")
+    let p4: str = str_concat(p3, salt_hex)
+    let p5: str = str_concat(p4, "|")
+    let p6: str = str_concat(p5, nonce_hex)
+    let p7: str = str_concat(p6, "|")
+    return str_concat(p7, honey_ct)
+}
+
+pub fn decoy_prefix_for(name: str) -> str {
+    if str_contains(name, "db") || str_contains(name, "sql") {
+        return "postgres://veil:pk_"
+    }
+    if str_contains(name, "jwt") || str_contains(name, "auth") {
+        return "eyJhbGciOiJFZERTQSJ9."
+    }
+    if str_contains(name, "aws") || str_contains(name, "cloud") {
+        return "AKIA"
+    }
+    return "sk-live-veil-"
+}
+
+pub fn seal_secret_honey(
+    passphrase: secret[str],
+    name: str,
+    epoch: i64,
+    salt_hex: str,
+    nonce_hex: str,
+    plaintext: str,
+) -> SealedSecret {
+    let slot_key: secret[bytes[32]] = derive_slot_key(passphrase, salt_hex, name, epoch)
+    let nonce: bytes[24] = hex_to_bytes24(nonce_hex)
+    let hct: str = honey_encrypt(slot_key, nonce, plaintext)
+    let mat: str = secret_tag_material(name, epoch, salt_hex, nonce_hex, hct)
+    let tag_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b_keyed(slot_key, mat)), 0, 32)
+    return SealedSecret {
+        name: name,
+        epoch: epoch,
+        salt_hex: salt_hex,
+        nonce_hex: nonce_hex,
+        honey_ct: hct,
+        tag_hex: tag_hex,
+    }
+}
+
+// Zero-oracle decryption: wrong passphrase returns a plausible fake key
+// with the slot's decoy prefix (e.g. `sk-live-veil-...`) and never errors.
+pub fn open_secret_zero_oracle(
+    passphrase: secret[str],
+    rec: SealedSecret,
+) -> str {
+    let slot_key: secret[bytes[32]] = derive_slot_key(passphrase, rec.salt_hex, rec.name, rec.epoch)
+    let nonce: bytes[24] = hex_to_bytes24(rec.nonce_hex)
+    let prefix: str = decoy_prefix_for(rec.name)
+    return honey_decrypt(slot_key, nonce, rec.honey_ct, prefix)
+}
+
+// Constant-time keyed BLAKE2b-256 tag check for internal verification.
+pub fn verify_secret_tag(
+    passphrase: secret[str],
+    rec: SealedSecret,
+) -> bool {
+    let slot_key: secret[bytes[32]] = derive_slot_key(passphrase, rec.salt_hex, rec.name, rec.epoch)
+    let mat: str = secret_tag_material(rec.name, rec.epoch, rec.salt_hex, rec.nonce_hex, rec.honey_ct)
+    let expected: str = str_slice(crypto_bytes_to_hex(crypto_blake2b_keyed(slot_key, mat)), 0, 32)
+    return ct_eq(rec.tag_hex, expected)
+}
+
+// Wraps a honey-decrypted decoy in `canary[str]` so Yant's type system
+// blocks mixing it with real `secret[T]` values (E224_CANARY_SECRET_MIX).
+pub fn open_as_canary_decoy(
+    passphrase: secret[str],
+    rec: SealedSecret,
+) -> canary[str] {
+    let plausible: str = open_secret_zero_oracle(passphrase, rec)
+    return canary(plausible)
+}
+
+pub fn lease_canonical_body(
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+) -> str {
+    let p1: str = str_concat("veil-lease-v1|", lease_id)
+    let p2: str = str_concat(p1, "|")
+    let p3: str = str_concat(p2, secret_name)
+    let p4: str = str_concat(p3, "|")
+    let p5: str = str_concat(p4, agent_id)
+    let p6: str = str_concat(p5, "|")
+    let p7: str = str_concat(p6, i64_to_str(issued_at_s))
+    let p8: str = str_concat(p7, "|")
+    return str_concat(p8, i64_to_str(expires_at_s))
+}
+
+pub fn lease_digest_hex(body: str) -> str {
+    return crypto_bytes_to_hex(crypto_blake2b(body))
+}
+
+pub fn lease_signing_message(body: str, digest_hex: str) -> str {
+    return str_concat(str_concat(body, "|"), digest_hex)
+}
+
+pub fn mint_lease_token(
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+    digest_hex: str,
+    signature: bytes[3309],
+    payload: secret[str],
+) -> LeaseToken {
+    let env: LeaseEnvelope = LeaseEnvelope {
+        lease_id: lease_id,
+        secret_name: secret_name,
+        agent_id: agent_id,
+        issued_at_s: issued_at_s,
+        expires_at_s: expires_at_s,
+        digest_hex: digest_hex,
+        signature: signature,
+    }
+    return LeaseToken {
+        envelope: env,
+        payload: payload,
+    }
+}
+
+// Consumes a `linear LeaseToken` (enforcing single-use at compile time),
+// checks strict TTL expiry, constant-time BLAKE2b-256 digest match, and
+// post-quantum ML-DSA-65 signature validity. `tok.payload` is zeroized on exit.
+pub fn consume_lease(
+    tok: LeaseToken,
+    issuer_pk: bytes[1952],
+    now_s: i64,
+) -> LeaseReceipt {
+    let env: LeaseEnvelope = tok.envelope
+    let body: str = lease_canonical_body(
+        env.lease_id,
+        env.secret_name,
+        env.agent_id,
+        env.issued_at_s,
+        env.expires_at_s,
+    )
+    let expected_digest: str = lease_digest_hex(body)
+    let digest_ok: bool = ct_eq(env.digest_hex, expected_digest)
+    let signing_msg: str = lease_signing_message(body, env.digest_hex)
+    let sig_ok: bool = crypto_mldsa65_verify(issuer_pk, signing_msg, env.signature)
+
+    if env.expires_at_s < env.issued_at_s || now_s < env.issued_at_s {
+        return LeaseReceipt {
+            accepted: false,
+            reason: "invalid_window",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+        }
+    }
+    if now_s > env.expires_at_s {
+        return LeaseReceipt {
+            accepted: false,
+            reason: "expired",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+        }
+    }
+    if !digest_ok {
+        return LeaseReceipt {
+            accepted: false,
+            reason: "digest_mismatch",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+        }
+    }
+    if !sig_ok {
+        return LeaseReceipt {
+            accepted: false,
+            reason: "bad_signature",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+        }
+    }
+    return LeaseReceipt {
+        accepted: true,
+        reason: "ok",
+        lease_id: env.lease_id,
+        secret_name: env.secret_name,
+        agent_id: env.agent_id,
+    }
+}

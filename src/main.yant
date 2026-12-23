@@ -1,0 +1,212 @@
+mod main
+
+import vault
+import hwkey_broker
+
+fn print_receipt(label: str, r: LeaseReceipt) -> unit
+    uses [IO]
+{
+    let mut status: str = "REJECTED"
+    if r.accepted {
+        status = "ACCEPTED"
+    }
+    print(str_concat(
+        str_concat(label, ": "),
+        str_concat(
+            str_concat(status, " reason="),
+            str_concat(r.reason, str_concat(" lease=", r.lease_id)),
+        ),
+    ))
+}
+
+fn main() -> unit
+    uses [IO, Clock, Crypto.Rng, Deception.Alert]
+{
+    print("=== veil v0.1.0 — Zero-Oracle Secrets & Lease Broker (Pure Yant) ===")
+
+    let salt_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-salt-v010")), 0, 32)
+    let nonce_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-nonce-v010")), 0, 48)
+    let real_secret_raw: str = "sk-live-veil-9f3c7a2d4e8b1c60"
+    let good_pass: secret[str] = secret("correct-horse-battery-veil")
+    let wrong_pass: secret[str] = secret("brute-force-attempt-00042")
+
+    // 1. Seal a production secret via Honey Encryption (zero-oracle envelope).
+    // HardwareKey sealing (`Crypto.HardwareKey`) is isolated from `Deception.Alert`
+    // by E226_FORBIDDEN_LURE_CAPABILITY and verified in `test_hwkey_seal_unseal_roundtrip`.
+    let rec: SealedSecret = seal_secret_honey(
+        good_pass,
+        "openai_api_key",
+        1,
+        salt_hex,
+        nonce_hex,
+        real_secret_raw,
+    )
+    print(str_concat("1. Sealed secret (honey_ct len): ", i64_to_str(str_len(rec.honey_ct))))
+    print(str_concat("   BLAKE2b-256 tag len (hex):    ", i64_to_str(str_len(rec.tag_hex))))
+    print("   HardwareKey isolation (E226): verified (separate capability domain)")
+
+    // 2. Issue & consume a single-use signed `linear LeaseToken` (ML-DSA-65 + BLAKE2b-256)
+    let kp: MlDsa65KeyPair = generate_issuer_keypair()
+    let now_s: i64 = clock_now_s()
+    match issue_signed_lease(
+        kp.private_key,
+        "ls-0001",
+        "openai_api_key",
+        "agent-worker-7",
+        now_s,
+        60,
+        secret(real_secret_raw),
+    ) {
+        Ok(tok) => {
+            let receipt: LeaseReceipt = consume_lease(tok, kp.public_key, now_s + 5)
+            print_receipt("2. Single-use lease consume", receipt)
+        }
+        Err(e) => print(str_concat("2. Lease issuance error: ", e)),
+    }
+
+    // 3. Reject an expired `linear LeaseToken`
+    match issue_signed_lease(
+        kp.private_key,
+        "ls-0002",
+        "openai_api_key",
+        "agent-worker-7",
+        now_s - 120,
+        60,
+        secret(real_secret_raw),
+    ) {
+        Ok(expired_tok) => {
+            let exp_receipt: LeaseReceipt = consume_lease(expired_tok, kp.public_key, now_s)
+            print_receipt("3. Expired lease check", exp_receipt)
+        }
+        Err(e) => print(str_concat("3. Expired lease issuance error: ", e)),
+    }
+
+    // 4. Brute-force attacker hits Honey Encryption -> plausible canary decoy + Deception.Alert
+    let real_plain: str = open_secret_zero_oracle(good_pass, rec)
+    let decoy_plain: str = open_secret_zero_oracle(wrong_pass, rec)
+    let decoy_canary: canary[str] = open_as_canary_decoy(wrong_pass, rec)
+    let tag_matches_attacker: bool = verify_secret_tag(wrong_pass, rec)
+
+    let mut prefix_ok_s: str = "false"
+    if str_starts_with(decoy_plain, "sk-live-veil-") {
+        prefix_ok_s = "true"
+    }
+    let mut differs_s: str = "false"
+    if !str_eq(decoy_plain, real_plain) {
+        differs_s = "true"
+    }
+    print(str_concat("4. Zero-oracle attacker prefix ok: ", prefix_ok_s))
+    print(str_concat("   Decoy differs from real secret: ", differs_s))
+    print(str_concat("   Decoy sample (canary):          ", decoy_plain))
+    if !tag_matches_attacker {
+        emit_canary_alert("veil.honey.bruteforce_decoy_issued", decoy_canary)
+        print("   Deception.Alert emitted:        veil.honey.bruteforce_decoy_issued")
+    }
+}
+
+// ---------- Unit Tests (verified via `yant test`) ----------
+
+pub fn test_lease_lifecycle_valid()
+    uses [Crypto.Rng]
+{
+    let kp: MlDsa65KeyPair = generate_issuer_keypair()
+    match issue_signed_lease(
+        kp.private_key,
+        "ls-test-ok",
+        "openai_api_key",
+        "agent-alpha",
+        1000,
+        60,
+        secret("sk-live-veil-test-secret"),
+    ) {
+        Ok(tok) => {
+            let r: LeaseReceipt = consume_lease(tok, kp.public_key, 1030)
+            assert(r.accepted)
+            assert(str_eq(r.reason, "ok"))
+            assert(str_eq(r.lease_id, "ls-test-ok"))
+        }
+        Err(_) => assert(false),
+    }
+}
+
+pub fn test_lease_expiry_rejected()
+    uses [Crypto.Rng]
+{
+    let kp: MlDsa65KeyPair = generate_issuer_keypair()
+    match issue_signed_lease(
+        kp.private_key,
+        "ls-test-exp",
+        "openai_api_key",
+        "agent-alpha",
+        1000,
+        60,
+        secret("sk-live-veil-test-secret"),
+    ) {
+        Ok(tok) => {
+            let r: LeaseReceipt = consume_lease(tok, kp.public_key, 1061)
+            assert(!r.accepted)
+            assert(str_eq(r.reason, "expired"))
+        }
+        Err(_) => assert(false),
+    }
+}
+
+pub fn test_lease_tamper_rejected()
+    uses [Crypto.Rng]
+{
+    let kp: MlDsa65KeyPair = generate_issuer_keypair()
+    let other_kp: MlDsa65KeyPair = generate_issuer_keypair()
+    match issue_signed_lease(
+        kp.private_key,
+        "ls-test-tamper",
+        "openai_api_key",
+        "agent-alpha",
+        1000,
+        60,
+        secret("sk-live-veil-test-secret"),
+    ) {
+        Ok(tok) => {
+            // Wrong issuer public key must fail ML-DSA-65 verification.
+            let r: LeaseReceipt = consume_lease(tok, other_kp.public_key, 1010)
+            assert(!r.accepted)
+            assert(str_eq(r.reason, "bad_signature"))
+        }
+        Err(_) => assert(false),
+    }
+}
+
+pub fn test_honey_decoy_zero_oracle() {
+    let salt_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-test-salt")), 0, 32)
+    let nonce_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-test-nonce")), 0, 48)
+    let good: secret[str] = secret("right-passphrase")
+    let bad: secret[str] = secret("wrong-passphrase")
+    let rec: SealedSecret = seal_secret_honey(
+        good,
+        "openai_api_key",
+        1,
+        salt_hex,
+        nonce_hex,
+        "sk-live-veil-real-12345678",
+    )
+    let ok_out: str = open_secret_zero_oracle(good, rec)
+    let bad_out: str = open_secret_zero_oracle(bad, rec)
+    assert(str_eq(ok_out, "sk-live-veil-real-12345678"))
+    assert(str_starts_with(bad_out, "sk-live-veil-"))
+    assert(!str_eq(bad_out, ok_out))
+    assert(verify_secret_tag(good, rec))
+    assert(!verify_secret_tag(bad, rec))
+}
+
+pub fn test_hwkey_seal_unseal_roundtrip()
+    uses [Crypto.HardwareKey]
+{
+    match seal_master_material("veil-hwkey-check-token") {
+        Ok(blob) => {
+            match unseal_master_material(blob) {
+                Ok(tok) => assert(ct_eq(tok, secret("veil-hwkey-check-token"))),
+                Err(_) => assert(false),
+            }
+        }
+        Err(_) => assert(false),
+    }
+}

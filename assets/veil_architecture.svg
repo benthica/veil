@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="veil v0.1.0 Capability Keystone Architecture Blueprint">
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#E2E8F0" stroke-width="0.7"/>
+    </pattern>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#134E4A"/>
+    </marker>
+    <marker id="arrow-ochre" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <!-- Blueprint Paper Background -->
+  <rect width="920" height="420" fill="#F7F8FA"/>
+  <rect width="920" height="420" fill="url(#grid)"/>
+  <rect x="16" y="16" width="888" height="388" rx="6" fill="none" stroke="#475569" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#134E4A">VEIL v0.1.0 — CAPABILITY KEYSTONE ARCHITECTURE</text>
+  <text x="40" y="74" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#475569">Zero-Oracle Secrets &amp; Lease Broker  |  Pure Yant  |  Deny: Proc, FS, Net, FFI, Env, Crypto.KeyStore</text>
+  <line x1="40" y1="88" x2="880" y2="88" stroke="#475569" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Left Pillar: src/vault.yant (Pure uses []) -->
+  <rect x="40" y="114" width="320" height="250" rx="8" fill="#FFFFFF" stroke="#134E4A" stroke-width="2.2"/>
+  <rect x="40" y="114" width="320" height="38" rx="7" fill="#134E4A"/>
+  <text x="56" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/vault.yant  [uses []]</text>
+
+  <rect x="58" y="168" width="284" height="44" rx="4" fill="#F7F8FA" stroke="#134E4A" stroke-width="1"/>
+  <text x="70" y="187" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#134E4A">secret[str] + yant_zeroize</text>
+  <text x="70" y="203" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">E216 leak / E217 branch / scope wipe</text>
+
+  <rect x="58" y="222" width="284" height="54" rx="4" fill="#F7F8FA" stroke="#134E4A" stroke-width="1"/>
+  <text x="70" y="241" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#134E4A">linear struct LeaseToken</text>
+  <text x="70" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">Single-use (E219) • ML-DSA-65 verify</text>
+  <text x="70" y="270" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">BLAKE2b-256 • ct_eq • strict TTL</text>
+
+  <rect x="58" y="286" width="284" height="60" rx="4" fill="#FEF3C7" stroke="#B45309" stroke-width="1.2"/>
+  <text x="70" y="305" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#B45309">Honey Encryption (Zero Oracle)</text>
+  <text x="70" y="321" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">Wrong passphrase → sk-live-veil-*</text>
+  <text x="70" y="336" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">Wrapped as canary[str] (E224 safe)</text>
+
+  <!-- Center Keystone: src/hwkey_broker.yant -->
+  <polygon points="400,114 600,114 584,226 416,226" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <polygon points="400,114 600,114 595,148 405,148" fill="#475569"/>
+  <text x="418" y="136" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#F7F8FA">src/hwkey_broker.yant</text>
+  <text x="424" y="170" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Crypto.HardwareKey</text>
+  <text x="424" y="186" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">DPAPI / POSIX AEAD</text>
+  <text x="424" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Crypto.Rng</text>
+  <text x="424" y="219" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">ML-DSA-65 keygen/sign</text>
+
+  <!-- Isolated Deception Lure Box -->
+  <rect x="404" y="266" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="2" stroke-dasharray="6 3"/>
+  <rect x="404" y="266" width="192" height="32" rx="7" fill="#B45309"/>
+  <text x="418" y="287" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#F7F8FA">Air-Gapped Lure</text>
+  <text x="418" y="316" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#B45309">uses [Deception.Alert]</text>
+  <text x="418" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">No secret[T] (E225)</text>
+  <text x="418" y="350" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">No HWKey/FS/Proc (E226)</text>
+
+  <!-- Right Pillar: Agent & Policy Boundary -->
+  <rect x="640" y="114" width="240" height="250" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+  <rect x="640" y="114" width="240" height="38" rx="7" fill="#475569"/>
+  <text x="656" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/main.yant + Agent</text>
+
+  <text x="658" y="176" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Allowed Capabilities:</text>
+  <text x="668" y="195" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">• IO</text>
+  <text x="668" y="211" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">• Clock (TTL checks)</text>
+  <text x="668" y="227" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">• Crypto.Rng</text>
+  <text x="668" y="243" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">• Crypto.HardwareKey</text>
+  <text x="668" y="259" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#B45309">• Deception.Alert</text>
+
+  <line x1="658" y1="274" x2="862" y2="274" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="658" y="295" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#B45309">Denied by yant.toml:</text>
+  <text x="668" y="314" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">Proc • FS.Read • FS.Write</text>
+  <text x="668" y="330" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">Net.Http • Net.Https • Net.Listen</text>
+  <text x="668" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">FFI • Env • Crypto.KeyStore</text>
+
+  <!-- Arrows -->
+  <line x1="360" y1="184" x2="404" y2="184" stroke="#134E4A" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <line x1="596" y1="184" x2="640" y2="184" stroke="#134E4A" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <line x1="360" y1="316" x2="400" y2="316" stroke="#B45309" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-ochre)"/>
+  <line x1="596" y1="316" x2="640" y2="316" stroke="#B45309" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-ochre)"/>
+
+  <!-- Footer -->
+  <text x="40" y="390" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">Blueprint Key:  ■ #134E4A Pure Core / Verified  ■ #475569 Capability Keystone  ■ #B45309 Deception / Honey Lure</text>
+</svg>
