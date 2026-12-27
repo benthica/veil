@@ -70,3 +70,60 @@ pub fn emit_canary_alert(event_tag: str, _decoy: canary[str]) -> unit
 {
     deception_alert(event_tag)
 }
+
+
+// Issues a v2 single-use nonce-bound signed `linear LeaseTokenV2`.
+pub fn issue_signed_lease_v2(
+    issuer_sk: secret[bytes[4032]],
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    nonce_hex: str,
+    issued_at_s: i64,
+    ttl_s: i64,
+    payload: secret[str],
+) -> res[LeaseTokenV2, str]
+    uses [Crypto.Rng]
+{
+    if ttl_s <= 0 {
+        return Err("ttl_s must be positive")
+    }
+    if str_len(nonce_hex) < 16 {
+        return Err("nonce_hex must be at least 16 chars")
+    }
+    let expires_at_s: i64 = issued_at_s + ttl_s
+    let body: str = lease_v2_canonical_body(
+        lease_id,
+        secret_name,
+        agent_id,
+        nonce_hex,
+        issued_at_s,
+        expires_at_s,
+    )
+    let digest_hex: str = lease_digest_hex(body)
+    let signing_msg: str = lease_signing_message(body, digest_hex)
+    match crypto_mldsa65_sign(issuer_sk, signing_msg) {
+        Ok(sig) => {
+            return Ok(mint_lease_token_v2(
+                lease_id,
+                secret_name,
+                agent_id,
+                nonce_hex,
+                issued_at_s,
+                expires_at_s,
+                digest_hex,
+                sig,
+                payload,
+            ))
+        }
+        Err(e) => return Err(e),
+    }
+    return Err("ml-dsa-65 signing failed")
+}
+
+// Structured air-gapped canary alert emitter (preserves E225/E226 isolation).
+pub fn emit_canary_alert_record(rec: CanaryAlertRecord, _decoy: canary[str]) -> unit
+    uses [Deception.Alert]
+{
+    deception_alert(str_concat(rec.event_tag, str_concat(":", rec.decoy_fingerprint)))
+}

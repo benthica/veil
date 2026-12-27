@@ -124,7 +124,7 @@ pub fn secret_tag_material(
 
 pub fn decoy_prefix_for(name: str) -> str {
     if str_contains(name, "db") || str_contains(name, "sql") {
-        return "postgres://veil:pk_"
+        return "postgres://app_svc:pg_"
     }
     if str_contains(name, "jwt") || str_contains(name, "auth") {
         return "eyJhbGciOiJFZERTQSJ9."
@@ -132,7 +132,7 @@ pub fn decoy_prefix_for(name: str) -> str {
     if str_contains(name, "aws") || str_contains(name, "cloud") {
         return "AKIA"
     }
-    return "sk-live-veil-"
+    return "sk-proj-"
 }
 
 pub fn seal_secret_honey(
@@ -305,5 +305,294 @@ pub fn consume_lease(
         lease_id: env.lease_id,
         secret_name: env.secret_name,
         agent_id: env.agent_id,
+    }
+}
+
+
+// --- Format-Preserving Realistic Honey Decoys & Structured Canary Alerts ---
+
+pub struct CanaryAlertRecord {
+    event_tag: str,
+    secret_name: str,
+    decoy_shape: str,
+    decoy_fingerprint: str,
+    observed_at_s: i64,
+}
+
+pub fn format_realistic_decoy(name: str, raw_decoy: str) -> str {
+    let tag: str = crypto_bytes_to_hex(crypto_blake2b(str_concat(name, raw_decoy)))
+    if str_contains(name, "db") || str_contains(name, "sql") {
+        let pw: str = str_slice(tag, 0, 20)
+        return str_concat("postgres://app_svc:pg_", str_concat(pw, "@db-prod.internal:5432/app?sslmode=require"))
+    }
+    if str_contains(name, "jwt") || str_contains(name, "auth") {
+        let seg2: str = str_slice(tag, 0, 24)
+        let seg3: str = str_slice(tag, 24, 56)
+        return str_concat("eyJhbGciOiJFZERTQSJ9.", str_concat(seg2, str_concat(".", seg3)))
+    }
+    if str_contains(name, "aws") || str_contains(name, "cloud") {
+        return str_concat("AKIA", str_slice(tag, 0, 16))
+    }
+    return str_concat("sk-proj-", str_slice(tag, 0, 32))
+}
+
+pub fn make_canary_alert_record(
+    event_tag: str,
+    secret_name: str,
+    decoy_shape: str,
+    observed_at_s: i64,
+) -> CanaryAlertRecord {
+    let fp: str = crypto_bytes_to_hex(
+        crypto_blake2b(str_concat(event_tag, str_concat("|", str_concat(secret_name, i64_to_str(observed_at_s))))),
+    )
+    return CanaryAlertRecord {
+        event_tag: event_tag,
+        secret_name: secret_name,
+        decoy_shape: decoy_shape,
+        decoy_fingerprint: fp,
+        observed_at_s: observed_at_s,
+    }
+}
+
+// --- Ephemeral Leases v2: Single-Use Nonce-Bound + Revocation + BLAKE2b Audit Chain ---
+
+pub struct LeaseEnvelopeV2 {
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    nonce_hex: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+    digest_hex: str,
+    signature: bytes[3309],
+}
+
+pub linear struct LeaseTokenV2 {
+    envelope: LeaseEnvelopeV2,
+    payload: secret[str],
+}
+
+pub struct LeaseState {
+    consumed_digests: str,
+    revoked_digests: str,
+    seen_nonces: str,
+    audit_head: str,
+    audit_seq: i64,
+}
+
+pub struct LeaseReceiptV2 {
+    accepted: bool,
+    reason: str,
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    state: LeaseState,
+}
+
+pub fn new_lease_state(genesis_label: str) -> LeaseState {
+    let head: str = crypto_bytes_to_hex(crypto_blake2b(str_concat("veil-audit-v2|", genesis_label)))
+    return LeaseState {
+        consumed_digests: "|",
+        revoked_digests: "|",
+        seen_nonces: "|",
+        audit_head: head,
+        audit_seq: 0,
+    }
+}
+
+pub fn audit_entry_hash(prev_head: str, seq: i64, action: str, lease_id: str, digest_hex: str) -> str {
+    let msg: str = str_concat(
+        prev_head,
+        str_concat(
+            "|",
+            str_concat(
+                i64_to_str(seq),
+                str_concat("|", str_concat(action, str_concat("|", str_concat(lease_id, str_concat("|", digest_hex))))),
+            ),
+        ),
+    )
+    return crypto_bytes_to_hex(crypto_blake2b(msg))
+}
+
+pub fn verify_audit_step(prev_head: str, seq: i64, action: str, lease_id: str, digest_hex: str, claimed_head: str) -> bool {
+    let expected: str = audit_entry_hash(prev_head, seq, action, lease_id, digest_hex)
+    return ct_eq(expected, claimed_head)
+}
+
+pub fn lease_v2_canonical_body(
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    nonce_hex: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+) -> str {
+    let p1: str = str_concat("veil-lease-v2|", lease_id)
+    let p2: str = str_concat(p1, "|")
+    let p3: str = str_concat(p2, secret_name)
+    let p4: str = str_concat(p3, "|")
+    let p5: str = str_concat(p4, agent_id)
+    let p6: str = str_concat(p5, "|")
+    let p7: str = str_concat(p6, nonce_hex)
+    let p8: str = str_concat(p7, "|")
+    let p9: str = str_concat(p8, i64_to_str(issued_at_s))
+    let p10: str = str_concat(p9, "|")
+    return str_concat(p10, i64_to_str(expires_at_s))
+}
+
+pub fn mint_lease_token_v2(
+    lease_id: str,
+    secret_name: str,
+    agent_id: str,
+    nonce_hex: str,
+    issued_at_s: i64,
+    expires_at_s: i64,
+    digest_hex: str,
+    signature: bytes[3309],
+    payload: secret[str],
+) -> LeaseTokenV2 {
+    return LeaseTokenV2 {
+        envelope: LeaseEnvelopeV2 {
+            lease_id: lease_id,
+            secret_name: secret_name,
+            agent_id: agent_id,
+            nonce_hex: nonce_hex,
+            issued_at_s: issued_at_s,
+            expires_at_s: expires_at_s,
+            digest_hex: digest_hex,
+            signature: signature,
+        },
+        payload: payload,
+    }
+}
+
+pub fn revoke_lease(state: LeaseState, lease_id: str, digest_hex: str) -> LeaseState {
+    let marker: str = str_concat("|", str_concat(digest_hex, "|"))
+    let next_revoked: str = if str_contains(state.revoked_digests, marker) {
+        state.revoked_digests
+    } else {
+        str_concat(state.revoked_digests, str_concat(digest_hex, "|"))
+    }
+    let next_seq: i64 = state.audit_seq + 1
+    let next_head: str = audit_entry_hash(state.audit_head, next_seq, "REVOKE", lease_id, digest_hex)
+    return LeaseState {
+        consumed_digests: state.consumed_digests,
+        revoked_digests: next_revoked,
+        seen_nonces: state.seen_nonces,
+        audit_head: next_head,
+        audit_seq: next_seq,
+    }
+}
+
+pub fn consume_lease_v2(
+    tok: LeaseTokenV2,
+    issuer_pk: bytes[1952],
+    state: LeaseState,
+    now_s: i64,
+) -> LeaseReceiptV2 {
+    let env: LeaseEnvelopeV2 = tok.envelope
+    let body: str = lease_v2_canonical_body(
+        env.lease_id,
+        env.secret_name,
+        env.agent_id,
+        env.nonce_hex,
+        env.issued_at_s,
+        env.expires_at_s,
+    )
+    let expected_digest: str = lease_digest_hex(body)
+    let digest_ok: bool = ct_eq(env.digest_hex, expected_digest)
+    let signing_msg: str = lease_signing_message(body, env.digest_hex)
+    let sig_ok: bool = crypto_mldsa65_verify(issuer_pk, signing_msg, env.signature)
+
+    // Verify digest & ML-DSA-65 signature first to prevent ledger poisoning
+    if !digest_ok {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "digest_mismatch",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    if !sig_ok {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "bad_signature",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    if env.expires_at_s <= env.issued_at_s || now_s < env.issued_at_s {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "invalid_window",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    if now_s > env.expires_at_s {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "expired",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    let dig_marker: str = str_concat("|", str_concat(env.digest_hex, "|"))
+    let nonce_marker: str = str_concat("|", str_concat(env.nonce_hex, "|"))
+    if str_contains(state.revoked_digests, dig_marker) {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "revoked",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    if str_contains(state.consumed_digests, dig_marker) {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "replayed_digest",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+    if str_contains(state.seen_nonces, nonce_marker) {
+        return LeaseReceiptV2 {
+            accepted: false,
+            reason: "replayed_nonce",
+            lease_id: env.lease_id,
+            secret_name: env.secret_name,
+            agent_id: env.agent_id,
+            state: state,
+        }
+    }
+
+    let next_seq: i64 = state.audit_seq + 1
+    let next_head: str = audit_entry_hash(state.audit_head, next_seq, "CONSUME", env.lease_id, env.digest_hex)
+    let next_state: LeaseState = LeaseState {
+        consumed_digests: str_concat(state.consumed_digests, str_concat(env.digest_hex, "|")),
+        revoked_digests: state.revoked_digests,
+        seen_nonces: str_concat(state.seen_nonces, str_concat(env.nonce_hex, "|")),
+        audit_head: next_head,
+        audit_seq: next_seq,
+    }
+    return LeaseReceiptV2 {
+        accepted: true,
+        reason: "ok",
+        lease_id: env.lease_id,
+        secret_name: env.secret_name,
+        agent_id: env.agent_id,
+        state: next_state,
     }
 }
