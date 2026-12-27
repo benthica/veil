@@ -30,7 +30,7 @@ fn main() -> unit
 
     let salt_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-salt-v010")), 0, 32)
     let nonce_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-nonce-v010")), 0, 48)
-    let real_secret_raw: str = "sk-live-veil-9f3c7a2d4e8b1c60"
+    let real_secret_raw: str = "sk-proj-9f3c7a2d4e8b1c60"
     let good_pass: secret[str] = secret("correct-horse-battery-veil")
     let wrong_pass: secret[str] = secret("brute-force-attempt-00042")
 
@@ -92,7 +92,7 @@ fn main() -> unit
     let tag_matches_attacker: bool = verify_secret_tag(wrong_pass, rec)
 
     let mut prefix_ok_s: str = "false"
-    if str_starts_with(decoy_plain, "sk-live-veil-") {
+    if str_starts_with(decoy_plain, "sk-proj-") {
         prefix_ok_s = "true"
     }
     let mut differs_s: str = "false"
@@ -121,7 +121,7 @@ pub fn test_lease_lifecycle_valid()
         "agent-alpha",
         1000,
         60,
-        secret("sk-live-veil-test-secret"),
+        secret("sk-proj-test-secret"),
     ) {
         Ok(tok) => {
             let r: LeaseReceipt = consume_lease(tok, kp.public_key, 1030)
@@ -144,7 +144,7 @@ pub fn test_lease_expiry_rejected()
         "agent-alpha",
         1000,
         60,
-        secret("sk-live-veil-test-secret"),
+        secret("sk-proj-test-secret"),
     ) {
         Ok(tok) => {
             let r: LeaseReceipt = consume_lease(tok, kp.public_key, 1061)
@@ -167,7 +167,7 @@ pub fn test_lease_tamper_rejected()
         "agent-alpha",
         1000,
         60,
-        secret("sk-live-veil-test-secret"),
+        secret("sk-proj-test-secret"),
     ) {
         Ok(tok) => {
             // Wrong issuer public key must fail ML-DSA-65 verification.
@@ -190,12 +190,12 @@ pub fn test_honey_decoy_zero_oracle() {
         1,
         salt_hex,
         nonce_hex,
-        "sk-live-veil-real-12345678",
+        "sk-proj-real-12345678",
     )
     let ok_out: str = open_secret_zero_oracle(good, rec)
     let bad_out: str = open_secret_zero_oracle(bad, rec)
-    assert(str_eq(ok_out, "sk-live-veil-real-12345678"))
-    assert(str_starts_with(bad_out, "sk-live-veil-"))
+    assert(str_eq(ok_out, "sk-proj-real-12345678"))
+    assert(str_starts_with(bad_out, "sk-proj-"))
     assert(!str_eq(bad_out, ok_out))
     assert(verify_secret_tag(good, rec))
     assert(!verify_secret_tag(bad, rec))
@@ -213,4 +213,92 @@ pub fn test_hwkey_seal_unseal_roundtrip()
         }
         Err(_) => assert(false),
     }
+}
+
+
+@test
+pub fn test_lease_v2_single_use_and_revocation() uses [Crypto.Rng] {
+    let kp: MlDsa65KeyPair = generate_issuer_keypair()
+    let st0: LeaseState = new_lease_state("test-v2-genesis")
+    let nonce1: str = "a1b2c3d4e5f60718"
+    let r1: res[LeaseTokenV2, str] = issue_signed_lease_v2(
+        kp.private_key,
+        "lease-v2-001",
+        "stripe_api_key",
+        "agent-alpha",
+        nonce1,
+        1700000000,
+        300,
+        secret("sk-proj-ephemeral-secret"),
+    )
+    match r1 {
+        Ok(tok) => {
+            let rec1: LeaseReceiptV2 = consume_lease_v2(tok, kp.public_key, st0, 1700000010)
+            assert(rec1.accepted)
+            assert(str_eq(rec1.reason, "ok"))
+            assert(rec1.state.audit_seq == 1)
+
+            // Reusing the same nonce must be rejected
+            let r2: res[LeaseTokenV2, str] = issue_signed_lease_v2(
+                kp.private_key,
+                "lease-v2-002",
+                "stripe_api_key",
+                "agent-alpha",
+                nonce1,
+                1700000020,
+                300,
+                secret("sk-proj-ephemeral-secret"),
+            )
+            match r2 {
+                Ok(tok2) => {
+                    let rec2: LeaseReceiptV2 = consume_lease_v2(tok2, kp.public_key, rec1.state, 1700000025)
+                    assert(!rec2.accepted)
+                    assert(str_eq(rec2.reason, "replayed_nonce"))
+                }
+                Err(_) => assert(false),
+            }
+
+            // Revoked lease must be rejected
+            let r3: res[LeaseTokenV2, str] = issue_signed_lease_v2(
+                kp.private_key,
+                "lease-v2-003",
+                "stripe_api_key",
+                "agent-alpha",
+                "ffeeddccbbaa9988",
+                1700000030,
+                300,
+                secret("sk-proj-ephemeral-secret"),
+            )
+            match r3 {
+                Ok(tok3) => {
+                    let dig3: str = lease_digest_hex(lease_v2_canonical_body("lease-v2-003", "stripe_api_key", "agent-alpha", "ffeeddccbbaa9988", 1700000030, 1700000330))
+                    let st_rev: LeaseState = revoke_lease(rec1.state, "lease-v2-003", dig3)
+                    assert(st_rev.audit_seq == 2)
+                    assert(verify_audit_step(rec1.state.audit_head, 2, "REVOKE", "lease-v2-003", dig3, st_rev.audit_head))
+                    let rec3: LeaseReceiptV2 = consume_lease_v2(tok3, kp.public_key, st_rev, 1700000035)
+                    assert(!rec3.accepted)
+                    assert(str_eq(rec3.reason, "revoked"))
+                }
+                Err(_) => assert(false),
+            }
+        }
+        Err(_) => assert(false),
+    }
+}
+
+@test
+pub fn test_realistic_honey_decoy_shapes_and_canary_record() uses [Deception.Alert] {
+    let db_d: str = format_realistic_decoy("prod_db_primary", "seed-1")
+    assert(str_starts_with(db_d, "postgres://app_svc:pg_"))
+    assert(!str_contains(db_d, "veil"))
+    let jwt_d: str = format_realistic_decoy("auth_jwt_signing", "seed-2")
+    assert(str_starts_with(jwt_d, "eyJhbGciOiJFZERTQSJ9."))
+    let aws_d: str = format_realistic_decoy("aws_prod_key", "seed-3")
+    assert(str_starts_with(aws_d, "AKIA"))
+    assert(str_len(aws_d) == 20)
+    let api_d: str = format_realistic_decoy("openai_key", "seed-4")
+    assert(str_starts_with(api_d, "sk-proj-"))
+    assert(str_len(api_d) == 40)
+    let rec: CanaryAlertRecord = make_canary_alert_record("veil.honey.tripwire", "openai_key", "sk-proj", 1700000100)
+    emit_canary_alert_record(rec, canary(api_d))
 }
