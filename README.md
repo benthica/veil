@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/banner.jpg" width="100%" alt="Veil banner">
+</p>
+
 # `veil` v0.1.0 — Zero-Oracle Secrets & Lease Broker
 
 A standalone Pure Isurus repository replacing plaintext `.env` files for AI agents and production services with compile-time capability isolation, single-use post-quantum leases, hardware-key sealing, and zero-oracle Honey Encryption.
