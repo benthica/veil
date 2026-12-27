@@ -22,6 +22,10 @@ fn print_receipt(label: str, r: LeaseReceipt) -> unit
 fn main() -> unit
     uses [IO, Clock, Crypto.Rng, Deception.Alert]
 {
+    print(" ╦  ╦ ╔═╗ ╦ ╦  ")
+    print(" ╚╗╔╝ ║╣  ║ ║  ")
+    print("  ╚╝  ╚═╝ ╩ ╩═╝  v0.1.0")
+    print(" ─────────────────────")
     print("=== veil v0.1.0 — Zero-Oracle Secrets & Lease Broker (Pure Isurus) ===")
 
     let salt_hex: str = str_slice(crypto_bytes_to_hex(crypto_blake2b("veil-salt-v010")), 0, 32)
