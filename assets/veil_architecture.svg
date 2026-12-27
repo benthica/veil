@@ -18,16 +18,16 @@
 
   <!-- Header -->
   <text x="40" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#134E4A">VEIL v0.1.0 — CAPABILITY KEYSTONE ARCHITECTURE</text>
-  <text x="40" y="74" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#475569">Zero-Oracle Secrets &amp; Lease Broker  |  Pure Yant  |  Deny: Proc, FS, Net, FFI, Env, Crypto.KeyStore</text>
+  <text x="40" y="74" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#475569">Zero-Oracle Secrets &amp; Lease Broker  |  Pure Isurus (v3.5.0)  |  Deny: Proc, FS, Net, FFI, Env, Crypto.KeyStore</text>
   <line x1="40" y1="88" x2="880" y2="88" stroke="#475569" stroke-width="1" stroke-dasharray="4 4"/>
 
-  <!-- Left Pillar: src/vault.yant (Pure uses []) -->
+  <!-- Left Pillar: src/vault.isr (Pure uses []) -->
   <rect x="40" y="114" width="320" height="250" rx="8" fill="#FFFFFF" stroke="#134E4A" stroke-width="2.2"/>
   <rect x="40" y="114" width="320" height="38" rx="7" fill="#134E4A"/>
-  <text x="56" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/vault.yant  [uses []]</text>
+  <text x="56" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/vault.isr  [uses []]</text>
 
   <rect x="58" y="168" width="284" height="44" rx="4" fill="#F7F8FA" stroke="#134E4A" stroke-width="1"/>
-  <text x="70" y="187" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#134E4A">secret[str] + yant_zeroize</text>
+  <text x="70" y="187" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#134E4A">secret[str] + isurus_zeroize</text>
   <text x="70" y="203" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">E216 leak / E217 branch / scope wipe</text>
 
   <rect x="58" y="222" width="284" height="54" rx="4" fill="#F7F8FA" stroke="#134E4A" stroke-width="1"/>
@@ -40,10 +40,10 @@
   <text x="70" y="321" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">Wrong passphrase → sk-live-veil-*</text>
   <text x="70" y="336" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">Wrapped as canary[str] (E224 safe)</text>
 
-  <!-- Center Keystone: src/hwkey_broker.yant -->
+  <!-- Center Keystone: src/hwkey_broker.isr -->
   <polygon points="400,114 600,114 584,226 416,226" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
   <polygon points="400,114 600,114 595,148 405,148" fill="#475569"/>
-  <text x="418" y="136" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#F7F8FA">src/hwkey_broker.yant</text>
+  <text x="418" y="136" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#F7F8FA">src/hwkey_broker.isr</text>
   <text x="424" y="170" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Crypto.HardwareKey</text>
   <text x="424" y="186" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">DPAPI / POSIX AEAD</text>
   <text x="424" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Crypto.Rng</text>
@@ -60,7 +60,7 @@
   <!-- Right Pillar: Agent & Policy Boundary -->
   <rect x="640" y="114" width="240" height="250" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
   <rect x="640" y="114" width="240" height="38" rx="7" fill="#475569"/>
-  <text x="656" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/main.yant + Agent</text>
+  <text x="656" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#F7F8FA">src/main.isr + Agent</text>
 
   <text x="658" y="176" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#134E4A">Allowed Capabilities:</text>
   <text x="668" y="195" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569">• IO</text>
@@ -70,7 +70,7 @@
   <text x="668" y="259" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#B45309">• Deception.Alert</text>
 
   <line x1="658" y1="274" x2="862" y2="274" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="658" y="295" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#B45309">Denied by yant.toml:</text>
+  <text x="658" y="295" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#B45309">Denied by isurus.toml:</text>
   <text x="668" y="314" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">Proc • FS.Read • FS.Write</text>
   <text x="668" y="330" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">Net.Http • Net.Https • Net.Listen</text>
   <text x="668" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#475569">FFI • Env • Crypto.KeyStore</text>
